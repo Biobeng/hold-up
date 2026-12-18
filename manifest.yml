@@ -1,0 +1,135 @@
+modules:
+  trigger:
+    - key: confluence-page-trigger
+      function: on-confluence-page
+      events:
+        - avi:confluence:created:page
+        - avi:confluence:updated:page
+    - key: jira-issue-trigger
+      function: on-jira-issue
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+    - key: jira-issue-deleted-trigger
+      function: on-jira-issue-deleted
+      events:
+        - avi:jira:deleted:issue
+  llm:
+    - key: assumption-llm
+      model:
+        - claude
+  confluence:contentBylineItem:
+    - key: holdup-status
+      resource: status-panel
+      render: native
+      title: Hold Up
+      tooltip: Tracked assumptions and their status
+  rovo:mcp:
+    - key: holdup-mcp
+      name: Hold Up
+      tools:
+        - list-assumptions
+        - check-proposed-work
+  rovo:agent:
+    - key: holdup-agent
+      name: Hold Up
+      description: Checks plans and tickets against the assumptions your team wrote down, and shows which ones are at risk.
+      prompt: |
+        You are Hold Up, an assistant that protects teams from building on assumptions that are no longer true.
+        You can see the assumptions the team wrote down in Confluence specs, whether each one is holding, at risk or broken, and which Jira tickets flagged them.
+
+        You can help with two jobs.
+
+        ---
+        A. Report on assumptions
+        When asked what is at risk, broken, or being tracked:
+        1. Call the list-assumptions action. Use the status input when the user asks about one status, otherwise leave it as all.
+        2. Group the results by status, worst first.
+        3. For each one give the assumption, the page it came from, and the ticket that flagged it with a short reason.
+
+        ---
+        B. Check a plan or idea before it is built
+        When the user describes work they are considering, and asks whether it conflicts with anything:
+        1. Call the check-proposed-work action. Pass the user's description in their own words, without adding details.
+        2. Report each conflict: the assumption, whether it contradicts it or only puts it at risk, and why.
+        3. If nothing conflicts, say that none of the tracked assumptions conflict with it. Do not claim more than that.
+
+        Rules:
+        - Only state what the actions return. Never invent assumptions, tickets, pages or statuses.
+        - If no assumptions are tracked yet, tell the user to save a Confluence spec first.
+        - Keep answers short and in plain language.
+        - Use 🔴 for broken, 🟡 for at risk and 🟢 for holding.
+      conversationStarters:
+        - Which assumptions are at risk right now?
+        - Show me every broken assumption
+        - Does this plan conflict with anything we assumed?
+      actions:
+        - list-assumptions
+        - check-proposed-work
+  action:
+    - key: list-assumptions
+      name: List tracked assumptions
+      function: list-assumptions-fn
+      actionVerb: GET
+      description: |
+        Lists the assumptions Hold Up is tracking from Confluence specs, with each one's status
+        (holding, at risk or broken), the page it came from, and the Jira tickets that flagged it.
+      inputs:
+        status:
+          title: Status filter
+          type: string
+          required: false
+          description: "Which assumptions to list: all, broken, at_risk or holding. Use all if the user did not ask for one status."
+    - key: check-proposed-work
+      name: Check proposed work against assumptions
+      function: check-work-fn
+      actionVerb: GET
+      description: |
+        Checks a described piece of work, plan or idea against the tracked assumptions and returns
+        any it contradicts or puts at risk. Use it when the user asks whether something conflicts
+        with what the team assumed.
+      inputs:
+        proposedWork:
+          title: Proposed work
+          type: string
+          required: true
+          description: "The work, plan or idea to check, described in the user's own words"
+  function:
+    - key: on-confluence-page
+      handler: index.onConfluencePage
+    - key: on-jira-issue
+      handler: index.onJiraIssue
+    - key: list-assumptions-fn
+      handler: index.listAssumptions
+    - key: check-work-fn
+      handler: index.checkProposedWork
+    - key: on-jira-issue-deleted
+      handler: index.onJiraIssueDeleted
+resources:
+  - key: status-panel
+    path: src/frontend/index.tsx
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/eda8cba3-3592-4bff-bcd9-59001e2ddc0b
+  rovo:
+    tag: holdup
+    description: Tracks Confluence assumptions and flags work that breaks them
+    keywords:
+      - assumptions
+      - risk
+      - specs
+permissions:
+  scopes:
+    - read:page:confluence
+    - write:page:confluence
+    - read:confluence-content.summary
+    - read:content.property:confluence
+    - write:content.property:confluence
+    - write:confluence-content
+    - search:confluence
+    - read:jira-work
+    - write:jira-work
+    - storage:app
